@@ -19,28 +19,36 @@
     where, once a photo has ever received synced Upright Transforms, the mode is
     set but left pending behind the Transform panel's "Update" button.
 
-    This plugin sets PerspectiveUpright per photo, which makes Lightroom analyse
-    that photo and leaves no pending Update state.
+    HOW IT WORKS
+    For each selected photo, inside a single write-access transaction:
+      1. reset the Transform block (Upright Off, every Perspective* value back to
+         its default, UprightTransformCount 0)
+      2. set PerspectiveUpright to the chosen mode
+    The reset matters. Writing the mode a photo already has changes nothing, so
+    Lightroom reuses the stale transform and the Transform panel keeps offering
+    Update.
 
     PerspectiveUpright values:
         0 = Off, 1 = Auto, 2 = Guided, 3 = Level, 4 = Vertical, 5 = Full
 
-    DELIBERATELY MINIMAL
-    One SDK call per photo, no wrappers. Both failure modes seen while building
-    this were caused by wrapping:
-      - built-in pcall around withWriteAccessDo -> "Yielding is not allowed
-        within a C or metamethod call" (pcall is a C call; the API yields)
-      - LrTasks.pcall around it -> deadlock, Lightroom spins at 600% CPU
-    So: withWriteAccessDo is called directly from the async task, and
-    applyDevelopSettings gets exactly one key. If a photo fails, Lightroom raises
-    its own Lua error dialog, which names the problem precisely.
+    WRAPPER RULES (both learned the hard way)
+      - built-in pcall around withWriteAccessDo -> "Yielding is not allowed within
+        a C or metamethod call", on every photo (pcall is a C call; the API yields)
+      - LrTasks.pcall around it -> deadlock, Lightroom spins at ~600% CPU
+    So withWriteAccessDo is called directly from the async task, with no wrapper.
+    If a photo throws, Lightroom raises its own Lua error naming the problem.
+
+    NOT VERIFIABLE FROM THE SDK
+    getDevelopSettings() does not expose Upright's computed transform;
+    PerspectiveRotate reads back as 0 even when a photo is correctly leveled. The
+    plugin logs everything it can reach, but the result has to be judged by eye.
 
     Constrain Crop is not set here on purpose: it is a static checkbox, so apply
     it yourself with a normal Copy/Sync - no angle is copied by doing that.
 
-    DIAGNOSTICS
-    Progress is appended to autolevel.log in the plugin folder, line by line and
-    flushed, so a hang shows exactly which call stopped.
+    LOG
+    Progress is appended to autolevel.log in the plugin folder, flushed line by
+    line, so a hang shows exactly which call stopped.
 ]]
 
 local LrApplication     = import 'LrApplication'
